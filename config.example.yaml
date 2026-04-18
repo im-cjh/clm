@@ -1,0 +1,31 @@
+targets:
+  - name: service-1
+    host: 192.168.0.10
+    port: 22
+    user: owl
+    ssh_key: /path/to/id_rsa
+    ssh_timeout: 10s
+    reload_timeout: 10s
+    verify_timeout: 10s
+
+    cert:
+      common_name: service-1
+      dns_names:
+        - service-1.internal
+      validity: 720h
+      output_dir: ./certs
+
+    tls:
+      remote_cert_path: /opt/service/tls/server.crt
+      remote_key_path: /opt/service/tls/server.key
+
+    reload:
+      type: signal
+      signal: HUP
+      process_name: myservice
+
+    verify:
+      type: tls
+      host: 192.168.0.10
+      port: 14333
+      insecure_skip_verify: true

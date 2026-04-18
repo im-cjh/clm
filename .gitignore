@@ -1,0 +1,19 @@
+.codex
+
+# Local config
+config.yaml
+*.local.yaml
+*.local.yml
+
+# Build artifacts
+bin/
+build/
+dist/
+*.exe
+*.out
+*.test
+
+# IDE and OS files
+.DS_Store
+.idea/
+.vscode/
