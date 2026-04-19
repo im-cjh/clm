@@ -23,6 +23,8 @@ func Run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "deploy":
 		return runDeploy(ctx, args[1:])
+	case "version":
+		return runVersion(ctx, args[1:])
 	default:
 		return usageError(fmt.Sprintf("unknown command: %s", args[0]))
 	}
@@ -72,6 +74,11 @@ func runDeploy(ctx context.Context, args []string) error {
 	if summary.Failed > 0 {
 		return errors.New("one or more targets failed")
 	}
+	return nil
+}
+
+func runVersion(ctx context.Context, args []string) error {
+	fmt.Println("CLM Version: v0.1.0")
 	return nil
 }
 

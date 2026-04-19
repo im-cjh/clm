@@ -1,31 +1,152 @@
+# CLM 배포 설정 예시
+#
+# 이 파일은 실행 가능한 예시이면서 설정 설명서 역할도 합니다.
+# [필수] 항목은 반드시 입력해야 합니다.
+# [선택] 항목은 생략할 수 있으며, 코드에서 기본값을 넣어주는 경우 기본값을 함께 적었습니다.
+#
+# 필수/기본값 판단 기준:
+# - internal/config/config.go
+# - 특히 NormalizeAndValidate 함수
+
+# [필수] 배포 대상 서버 목록입니다.
+# 최소 1개 이상의 target이 필요합니다.
 targets:
+  # targets 아래의 각 항목 하나가 배포 대상 1개입니다.
+  # 여러 개를 적으면 순서대로 배포합니다.
+  # 한 target이 실패해도 다음 target 배포는 계속 진행됩니다.
   - name: service-1
+    # [필수] target 이름입니다.
+    # 로그 출력과 인증서 기본 Common Name에 사용됩니다.
+
     host: 192.168.0.10
+    # [필수] SSH로 접속할 대상 서버 주소입니다.
+
     port: 22
+    # [선택] SSH 포트입니다.
+    # 기본값: 22
+
     user: owl
+    # [필수] SSH 사용자 이름입니다.
+
     ssh_key: /path/to/id_rsa
+    # [필수] SSH 접속에 사용할 로컬 개인키 경로입니다.
+
     ssh_timeout: 10s
+    # [선택] SSH 연결과 파일 업로드에 사용할 timeout입니다.
+    # 기본값: 10s
+
     reload_timeout: 10s
+    # [선택] 원격 reload 명령 실행 timeout입니다.
+    # 기본값: 10s
+
     verify_timeout: 10s
+    # [선택] TLS 검증 timeout입니다.
+    # 기본값: 10s
 
     cert:
+      # [선택] 새로 생성할 self-signed 인증서 설정입니다.
+      # cert 블록 전체를 생략해도 일부 값은 기본값으로 채워집니다.
+
       common_name: service-1
+      # [선택] 인증서 Common Name입니다.
+      # 기본값: target.name
+
       dns_names:
         - service-1.internal
+      # [선택] 인증서 SAN에 넣을 DNS 이름 목록입니다.
+      # dns_names와 ip_addresses가 모두 비어 있으면 verify.host를 보고
+      # DNS SAN 또는 IP SAN을 자동으로 넣습니다.
+
+      # ip_addresses:
+      #   - 192.168.0.10
+      # [선택] 인증서 SAN에 넣을 IP 주소 목록입니다.
+      # IP로 TLS 검증을 할 계획이면 넣는 것이 좋습니다.
+
       validity: 720h
+      # [선택] 인증서 유효기간입니다.
+      # Go duration 형식을 사용합니다. 예: 24h, 720h, 8760h
+      # 기본값: 8760h, 즉 365일
+
       output_dir: ./certs
+      # [선택] 생성된 인증서/키를 저장할 로컬 디렉터리입니다.
+      # 기본값: certs
 
     tls:
+      # 인증서와 개인키 파일 경로 설정입니다.
+
+      # local_cert_path: ./certs/service-1.crt
+      # [선택] 로컬 인증서 파일 경로입니다.
+      # 생략 시 기본값: <cert.output_dir>/<target.name>.crt
+      # 예: certs/service-1.crt
+
+      # local_key_path: ./certs/service-1.key
+      # [선택] 로컬 개인키 파일 경로입니다.
+      # 생략 시 기본값: <cert.output_dir>/<target.name>.key
+      # 예: certs/service-1.key
+
       remote_cert_path: /opt/service/tls/server.crt
+      # [필수] 원격 서버에 업로드할 인증서 경로입니다.
+      # 업로드 후 권한: 0644
+
       remote_key_path: /opt/service/tls/server.key
+      # [필수] 원격 서버에 업로드할 개인키 경로입니다.
+      # 업로드 후 권한: 0600
 
     reload:
+      # [필수] 새 인증서 업로드 후 서비스를 다시 읽게 하는 방법입니다.
+
       type: signal
+      # [필수] reload 방식입니다.
+      # 지원 값:
+      # - signal: kill -<signal> $(pidof <process_name>) 실행
+      # - command: 직접 명령 실행 또는 systemctl restart <service> 실행
+
       signal: HUP
+      # [type: signal일 때 필수] 프로세스에 보낼 signal입니다.
+      # 예: HUP, TERM, USR1
+
       process_name: myservice
+      # [type: signal일 때 필수] pidof로 찾을 프로세스 이름입니다.
+
+      # command: systemctl reload nginx
+      # [type: command일 때 조건부 필수]
+      # service를 쓰지 않는다면 command를 입력해야 합니다.
+      # 입력한 문자열이 원격 서버에서 그대로 실행됩니다.
+
+      # service: nginx
+      # [type: command일 때 조건부 필수]
+      # command를 쓰지 않는다면 service를 입력해야 합니다.
+      # 이 경우 CLM이 systemctl restart <service> 명령을 만듭니다.
 
     verify:
+      # [필수] 배포 후 인증서가 실제 서비스에 반영됐는지 확인하는 설정입니다.
+
       type: tls
+      # [필수] 검증 방식입니다.
+      # 현재 지원 값: tls
+
       host: 192.168.0.10
+      # [필수] TLS 검증을 위해 접속할 호스트입니다.
+      # SSH 접속 host와 다를 수 있습니다.
+      # 예: SSH는 내부 IP, 검증은 로드밸런서 DNS로 할 수 있습니다.
+
       port: 14333
+      # [필수] TLS 검증을 위해 접속할 서비스 포트입니다.
+
+      # server_name: service-1.internal
+      # [선택] TLS SNI와 인증서 이름 검증에 사용할 서버 이름입니다.
+      # 기본값: verify.host
+
+      # ca_cert_path: ./certs/server-ca.crt
+      # [선택] 서버 인증서를 검증할 때 사용할 CA 인증서 경로입니다.
+      # insecure_skip_verify가 false이고 서버 인증서가 사설 CA로 발급된 경우 사용합니다.
+
+      # client_cert_path: ./certs/client.crt
+      # client_key_path: ./certs/client.key
+      # [선택] mTLS 서버 검증 시 CLM이 제시할 클라이언트 인증서와 개인키입니다.
+      # 둘 중 하나만 입력할 수 없고, 사용할 때는 반드시 둘 다 입력해야 합니다.
+
       insecure_skip_verify: true
+      # [선택] TLS의 일반적인 인증서 신뢰/이름 검증을 건너뛸지 여부입니다.
+      # 기본값: false
+      # 이 MVP는 self-signed 인증서를 만들기 때문에 테스트 환경에서는 true가 필요할 수 있습니다.

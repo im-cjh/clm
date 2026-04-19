@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"fmt"
 	"net"
+	"os"
 
 	"clm/internal/config"
 )
@@ -23,15 +25,31 @@ func TLS(ctx context.Context, target config.Target) (Result, error) {
 		serverName = target.Verify.Host
 	}
 
+	tlsConfig := &tls.Config{
+		ServerName:         serverName,
+		InsecureSkipVerify: target.Verify.InsecureSkipVerify,
+	}
+	if target.Verify.CACertPath != "" {
+		pool, err := loadCAPool(target.Verify.CACertPath)
+		if err != nil {
+			return Result{}, err
+		}
+		tlsConfig.RootCAs = pool
+	}
+	if target.Verify.ClientCertPath != "" {
+		cert, err := tls.LoadX509KeyPair(target.Verify.ClientCertPath, target.Verify.ClientKeyPath)
+		if err != nil {
+			return Result{}, fmt.Errorf("load verify client certificate: %w", err)
+		}
+		tlsConfig.Certificates = []tls.Certificate{cert}
+	}
+
 	rawConn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return Result{}, fmt.Errorf("tls tcp dial: %w", err)
 	}
 
-	conn := tls.Client(rawConn, &tls.Config{
-		ServerName:         serverName,
-		InsecureSkipVerify: target.Verify.InsecureSkipVerify,
-	})
+	conn := tls.Client(rawConn, tlsConfig)
 	defer conn.Close()
 
 	if err := conn.HandshakeContext(ctx); err != nil {
@@ -45,4 +63,16 @@ func TLS(ctx context.Context, target config.Target) (Result, error) {
 
 	sum := sha256.Sum256(state.PeerCertificates[0].Raw)
 	return Result{Fingerprint: hex.EncodeToString(sum[:])}, nil
+}
+
+func loadCAPool(path string) (*x509.CertPool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read verify CA certificate: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(raw) {
+		return nil, fmt.Errorf("parse verify CA certificate: no certificates found")
+	}
+	return pool, nil
 }

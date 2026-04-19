@@ -42,6 +42,9 @@ type CertConfig struct {
 	OutputDir   string   `yaml:"output_dir"`
 }
 
+// local_*: 로컬 머신에 생성하거나 사용할 파일 경로
+// remote_*: 원격 머신에서 최종 배치할 경로
+// remote_*는 필수로 입력해야 한다.
 type TLSFiles struct {
 	LocalCertPath  string `yaml:"local_cert_path"`
 	LocalKeyPath   string `yaml:"local_key_path"`
@@ -62,6 +65,9 @@ type VerifyConfig struct {
 	Host               string `yaml:"host"`
 	Port               int    `yaml:"port"`
 	ServerName         string `yaml:"server_name"`
+	CACertPath         string `yaml:"ca_cert_path"`
+	ClientCertPath     string `yaml:"client_cert_path"`
+	ClientKeyPath      string `yaml:"client_key_path"`
 	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"`
 }
 
@@ -163,6 +169,9 @@ func (c *Config) NormalizeAndValidate() error {
 		}
 		if t.Verify.Host == "" || t.Verify.Port == 0 {
 			return fmt.Errorf("target %q: verify.host and verify.port are required", t.Name)
+		}
+		if (t.Verify.ClientCertPath == "") != (t.Verify.ClientKeyPath == "") {
+			return fmt.Errorf("target %q: verify.client_cert_path and verify.client_key_path must be set together", t.Name)
 		}
 	}
 
