@@ -1,215 +1,228 @@
-# CLM MVP Requirements (Stage 1~2)
+# CLM (Certificate Lifecycle Management) 구현 명세
 
-## 1. Goal
+## 목적
 
-Implement a minimal CLM (Certificate Lifecycle Management) tool that:
+KMS 기반 환경에서 TLS 인증서의 라이프사이클을 자동으로 관리한다.
 
-1. Generates a TLS certificate
-2. Transfers certificate files to remote servers
-3. Applies the certificate to target services
-4. Triggers reload of target processes (generic TLS-enabled services)
-5. Verifies the applied certificate via TLS connection
-6. Supports multiple targets using YAML configuration
+- 인증서 발급
+- 만료 감지
+- 자동 재발급
+- 배포 및 적용
+- 상태 관리
 
----
+## 아키텍처 개요
 
-## 2. Scope
+### 역할 분리
 
-### Included
+#### KMS (외부 컴포넌트)
 
-* CLI-based tool
-* YAML-based target configuration
-* SSH-based file transfer and remote command execution
-* TLS verification (certificate validation)
+- KEK 관리
+- Private Key 보호 (wrap / unwrap)
+- CA 초기화 (Root / Issuing)
+- Certificate Signing 수행
 
-### Excluded
+#### CLM (본 구현 대상)
 
-* UI / Web interface
-* Agent-based deployment
-* External CA integration (use self-signed certificates)
-* Scheduling / automation
-* Plugin architecture (future)
+- 인증서 라이프사이클 오케스트레이션
+- CSR 생성
+- 인증서 발급 요청
+- 배포 및 reload
+- 상태 관리
 
----
-
-## 3. Technology Stack
-
-* Language: **Go**
-* Output: single binary executable
-* Target OS: Linux
-
----
-
-## 4. Input
-
-### 4.1 CLI Input
-
-```bash
-clm deploy --config config.yaml
-```
-
----
-
-### 4.2 YAML Configuration
-
-```yaml
-targets:
-  - name: service-1
-    host: 192.168.0.10
-    port: 22
-    user: owl
-    ssh_key: /path/to/id_rsa
-
-    tls:
-      local_cert_path: ./certs/server.crt
-      local_key_path: ./certs/server.key
-      remote_cert_path: /opt/service/tls/server.crt
-      remote_key_path: /opt/service/tls/server.key
-
-    reload:
-      type: signal
-      signal: SIGHUP
-      process_name: myservice
-
-    verify:
-      type: tls
-      host: 192.168.0.10
-      port: 14333
-```
-
----
-
-## 5. Functional Requirements
-
-### 5.1 Certificate Generation
-
-* Generate self-signed certificate
-* Output files:
-
-  * server.crt
-  * server.key
-
----
-
-### 5.2 File Transfer
-
-* Connect via SSH
-* Copy certificate and key files to remote paths
-* Overwrite existing files
-* Set permissions:
-
-  * key file must be `600`
-
----
-
-### 5.3 Reload Mechanism
-
-Must support multiple reload types:
-
-#### 1) Signal-based
-
-```bash
-kill -HUP $(pidof <process_name>)
-```
-
-#### 2) Command execution
-
-```bash
-systemctl restart <service>
-```
-
-#### 3) (Future) HTTP-based reload
-
----
-
-### 5.4 Verification
-
-#### TLS Verification
-
-* Connect to target host using TLS
-* Extract certificate
-* Validate:
-
-  * connection success
-  * certificate has changed (fingerprint or timestamp)
-
----
-
-## 6. Execution Flow
+### 구조
 
 ```text
-for each target:
-    generate certificate
-    connect via SSH
-    copy certificate files
-    set file permissions
-    execute reload
-    verify TLS certificate
+CLM Layer
+  ↓
+Signer Interface
+  ↓
+KMS (CA + Key Management)
 ```
 
----
+## 동작 흐름
 
-## 7. Non-Functional Requirements
+### 1. 초기 상태
 
-* Must support multiple targets
-* Failure must be isolated per target
-* Must log each step clearly
-* Timeout required for:
+- KMS는 이미 초기화되어 있어야 한다.
+- Root CA가 존재해야 한다.
+- Issuing CA는 선택적으로 존재할 수 있다.
+- CLM은 CA 생성 기능을 포함하지 않는다.
 
-  * SSH connection
-  * reload execution
-  * TLS verification
+### 2. 인증서 발급 흐름
 
----
-
-## 8. Error Handling
-
-* SSH connection failure → skip target
-* file transfer failure → abort target
-* reload failure → abort target
-* verification failure → mark as failed
-
----
-
-## 9. Output
-
-### Success
-
-```
-[OK] service-1 deployed successfully
+```text
+CLM: Generate CSR
+  ↓
+Call Signer.sign()
+  ↓
+KMS: Sign CSR
+  ↓
+Certificate 반환
+  ↓
+CLM: Certificate 저장
+  ↓
+Service 배포
 ```
 
-### Failure
+### 3. 자동 갱신 흐름
 
+```text
+Scheduler: cert 만료 체크
+
+IF now >= expire - threshold:
+    재발급 수행
 ```
-[FAIL] service-1: TLS verification failed
+
+### 4. 배포 흐름
+
+```text
+New Certificate 생성
+  ↓
+파일 교체 (atomic)
+  ↓
+서비스 reload
+  ↓
+검증
 ```
 
----
+## 주요 컴포넌트
 
-## 10. Constraints
+### 1. Certificate Manager
 
-* Must be implemented in Go
-* Must be CLI-based
-* Must run on Linux
-* Avoid heavy external dependencies
+- 인증서 생성 및 갱신
+- 상태 관리
 
----
+### 2. Signer Interface
 
-## 11. Design Principles
+```cpp
+class ICertificateSigner {
+public:
+    virtual Certificate sign(const CSR& csr) = 0;
+};
+```
 
-* Must support **generic TLS-enabled services**
-* Must not be tied to a specific product (e.g., KMS only)
-* Reload mechanism must be configurable
-* Logic must be driven by YAML configuration
+#### 구현체
 
----
+- `KMSSigner` (기본)
+- `ExternalSigner` (future)
 
-## 12. Future Extensions (Out of Scope)
+### 3. Scheduler
 
-* Agent-based deployment
-* Certificate auto-renewal scheduling
-* Rollback support
-* Plugin system
-* Multi-environment grouping (prod/dev)
+- 주기적 실행
+- 만료 감지
 
+### 4. Deployer
+
+- 인증서 파일 교체
+- 서비스 reload
+
+### 5. Storage
+
+- 인증서 저장
+- 메타데이터 저장
+
+## 데이터 모델
+
+### Certificate Table
+
+| 필드 | 설명 |
+| --- | --- |
+| `cert_id` | 인증서 ID |
+| `subject` | 인증서 Subject |
+| `issuer` | 발급자 |
+| `serial_number` | 인증서 일련번호 |
+| `not_before` | 유효 시작 시각 |
+| `not_after` | 유효 종료 시각 |
+| `status` | `ACTIVE` / `EXPIRED` / `REVOKED` |
+| `path` | 인증서 저장 경로 |
+
+### CA Reference
+
+| 필드 | 설명 |
+| --- | --- |
+| `ca_type` | `root` / `issuing` |
+| `signer_type` | signer 구현 타입 |
+
+## 인증서 정책
+
+### 유효기간
+
+| 대상 | 기간 |
+| --- | --- |
+| TLS Server Cert | 1~2년 |
+
+### 갱신 기준
+
+- 만료 60일 전 자동 갱신
+
+### 알고리즘
+
+- RSA 2048 이상 또는 ECDSA
+- SHA-256 이상
+
+## 파일 구조
+
+```text
+/opt/owlkms/
+  pki/
+    certs/
+    private/
+    runtime/
+      current_cert.pem
+      current_key.pem
+```
+
+## 배포 전략
+
+### 방식
+
+- atomic file replace 또는 symlink 교체
+- reload 기반 적용
+- restart 금지
+
+### 롤백
+
+- 이전 인증서 백업 유지
+- 실패 시 즉시 복구
+
+## CLI 명령
+
+```text
+owl.clm issue
+owl.clm rotate
+owl.clm status
+owl.clm list
+```
+
+## 제한사항
+
+- CA 생성 기능 포함하지 않음
+- Private key 직접 접근 금지
+- CRL / OCSP 미구현
+
+## 확장 고려사항
+
+### External PKI 지원
+
+- CSR export
+- signed cert import
+
+### Multi Service 지원
+
+- 여러 서비스 인증서 관리
+
+### Policy Engine
+
+- SAN 제한
+- 유효기간 제한
+
+## 핵심 원칙
+
+- CLM은 CA가 아니다.
+- KMS만 private key를 다룬다.
+- 인증서는 짧게 유지하고 자동 갱신한다.
+- 구조는 확장 가능하게 설계한다.
+
+## 최종 목표
+
+KMS TLS 인증서를 자동으로 갱신하고, 향후 내부 PKI 기능으로 확장 가능한 CLM 시스템을 구축한다.
